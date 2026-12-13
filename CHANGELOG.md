@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.37-gui-preview (private test build)
+
+- Offer a graceful Steam game close when opening PoeRedux during gameplay. No force termination.
+- Suspend normal game-exit shutdown during an intentional editor session; wait for confirmed game-process absence before opening the editor.
+- Offer Steam relaunch after the editor closes; normal auto-exit resumes when the game is detected again.
+- Keep the existing first-open preference and single-file packaging.
+- Native Windows runtime and game compatibility remain untested.
+
 ## v0.36-gui-preview (private test build)
 
 - Detect Steam index via registered Steam roots, libraryfolders.vdf and common C:/D: paths, including D:\Games. Show and copy the validated path; no third-party settings writes.

@@ -1,6 +1,6 @@
 # Build on Windows
 
-The repository contains the native v0.36-gui-preview source snapshot, not the v0.29 visual-editor binary. Use a trusted, properly licensed native x64 ViGEmClient DLL from an official SDK build or build the client from its [upstream source](https://github.com/nefarius/ViGEmClient). Do not use a managed .NET assembly in its place. Verify its license and authenticity yourself.
+The repository contains the native v0.37-gui-preview source snapshot, not the v0.29 visual-editor binary. Use a trusted, properly licensed native x64 ViGEmClient DLL from an official SDK build or build the client from its [upstream source](https://github.com/nefarius/ViGEmClient). Do not use a managed .NET assembly in its place. Verify its license and authenticity yourself.
 
 1. Install Visual Studio 2022 Build Tools with Desktop development with C++, the Windows SDK, LLVM Clang/LLD, and Python 3.
 2. Open an x64 Native Tools Command Prompt, change directory to the repository, and generate the local byte array:
