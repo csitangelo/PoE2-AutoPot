@@ -1,4 +1,4 @@
-/* PoE2 AutoPotion 0.28. Native Windows x64; screen color detection only. */
+/* PoE2 AutoPotion 0.30. Native Windows x64; screen color detection only. */
 typedef unsigned char BYTE; typedef void *HMODULE; typedef unsigned long DWORD; typedef unsigned long long U64; typedef unsigned short WORD; typedef int BOOL; typedef void *HANDLE; typedef void *HWND; typedef void *HDC; typedef unsigned int UINT; typedef long LONG; typedef unsigned short WCHAR;
 #define IMP __declspec(dllimport)
 #define NULL ((void*)0)
@@ -19,6 +19,11 @@ typedef struct { Bounds b; int kind,ready,armed,good,low; U64 last; WORD scan; c
 static Orb life={.kind=0,.scan=2,.armed=1,.name="Life"},mana={.kind=1,.scan=3,.armed=1,.name="Mana"};
 static HANDLE out,bmp,oldBmp; static HWND game; static HDC mem; static DWORD *pixels; static RECT area; static POINT origin;
 static int thresholds[2]={60,33}; static int cooldowns[2]={0,1500};
+static unsigned calibrationUses; static U64 calibrationLast;
+static int calX[2][2],calY[2][2];
+static int calTrial,calMode,calScale,calFrames,calTrialX[2],calTrialY[2];
+static void clearCalibration(void){calTrial=0;for(int m=0;m<2;m++)for(int k=0;k<2;k++)calX[m][k]=calY[m][k]=0;}
+
 static int sw,sh,offsetY,enabled=1,prior[6]; static int mode, candidate, consecutive, hudScale=100; static U64 bridgeAttempt;
 static char logs[32768];static int logLen,logDirty;static U64 boot,logTrimmed;
 static void print(const char*s){while(*s){if(logLen>=32000){int cut=8000;while(cut<logLen&&logs[cut-1]!='\n')cut++;for(int i=cut;i<logLen;i++)logs[i-cut]=logs[i];logLen-=cut;logTrimmed+=(U64)cut;}logs[logLen++]=*s++;}logs[logLen]=0;logDirty=1;}
@@ -98,10 +103,43 @@ static int estimate(Orb*o){int row[101],grey=0,total=0,wet=0;for(int p=5;p<=95;p
  int agree=0,valid=0;for(int p=8;p<=90;p++){if(ab(p-split)<=2)continue;valid++;if((p>=split)==(row[p]>=7))agree++;}if(valid&&agree*100<valid*82)return -1;
  if(split>=90&&wet<3)return -1;if(split<=7)return 100;return 100-split;}
 static int band(Bounds b,int pct,int kind){return rowColor(b,pct,kind,0);}
+static Bounds shiftedBounds(int m,int k,int sc,int dx,int dy){Bounds b=makeBounds(m,k,sc);int x=scaled(dx,sc),y=scaled(dy,sc);b.x0+=x;b.x1+=x;b.y0+=y;b.y1+=y;return b;}
+static Bounds calibratedBounds(int m,int k,int sc){return shiftedBounds(m,k,sc,calX[m-1][k],calY[m-1][k]);}
+/* Compare small offsets only. A better rim with a similar high-resource reading
+   must persist for three frames. Never alter thresholds, arming, cooldown or verification. */
+static int calDue(unsigned uses,U64 since){return uses>=5&&since>=60000;}
+static int calImproves(int oldRim,int newRim,int oldPct,int newPct){return newRim>=oldRim+7&&newPct>=80&&ab(oldPct-newPct)<=4;}
+static int calSafe(void){return mode>0&&consecutive>=3&&frameOK[0]&&frameOK[1]&&orbPct[0]>=80&&orbPct[1]>=80&&orbPct[0]>=(thresholds[0]+6>100?100:thresholds[0]+6)&&orbPct[1]>=(thresholds[1]+6>100?100:thresholds[1]+6)&&GetForegroundWindow()==game;}
+static void calibrationStep(void){
+ U64 now=GetTickCount64();
+ if(!calSafe()){calTrial=0;return;}
+ if(calTrial&&(mode!=calMode||hudScale!=calScale)){calTrial=0;return;}
+ if(!calTrial){
+  if(!calDue(calibrationUses,now-calibrationLast))return;
+  calibrationLast=now;calibrationUses=0;calMode=mode;calScale=hudScale;calFrames=0;
+  int changed=0;
+  for(int k=0;k<2;k++){
+   int dx=calX[mode-1][k],dy=calY[mode-1][k],best=orbScores[k];Orb trial=k?mana:life;
+   calTrialX[k]=dx;calTrialY[k]=dy;
+   for(int x=-4;x<=4;x+=2)for(int y=-4;y<=4;y+=2){
+    if(x==dx&&y==dy)continue;trial.b=shiftedBounds(mode,k,hudScale,x,y);int r=rimScore(trial.b);
+    if(r>best&&calImproves(orbScores[k],r,orbPct[k],estimate(&trial))){best=r;calTrialX[k]=x;calTrialY[k]=y;}
+   }
+   changed|=calTrialX[k]!=dx||calTrialY[k]!=dy;
+  }
+  stamp();line(changed?"Auto calibration: checking a candidate orb alignment over three frames.":"Auto calibration: current alignment retained; no clear improvement.");
+  if(!changed)return;calTrial=1;
+ }
+ for(int k=0;k<2;k++)if(calTrialX[k]!=calX[mode-1][k]||calTrialY[k]!=calY[mode-1][k]){
+  Orb trial=k?mana:life;trial.b=shiftedBounds(mode,k,hudScale,calTrialX[k],calTrialY[k]);
+  if(!calImproves(orbScores[k],rimScore(trial.b),orbPct[k],estimate(&trial))){calTrial=0;stamp();line("Auto calibration: candidate rejected; current alignment retained.");return;}
+ }
+ if(++calFrames>=3){for(int k=0;k<2;k++){calX[mode-1][k]=calTrialX[k];calY[mode-1][k]=calTrialY[k];}calTrial=0;stamp();line("Auto calibration: improved alignment accepted; flask state preserved.");}
+}
 static void report(Orb*o){print(o->name);print(" ");num(thresholds[o->kind]);print("% sample X=");num((o->b.x0+o->b.x1)/2);print(" Y=");num(offsetY+o->b.y0+(o->b.y1-o->b.y0)*(100-thresholds[o->kind])/100);line(" (client pixels)");}
-/* Native ViGEmClient x64 supplied at build time.
+/* Native ViGEmClient x64 supplied locally at build time.
    Managed wrapper is not executed; the native client is loaded by Windows in the helper only.
-   Obtain the native client from a trusted, properly licensed source. */
+   See library provenance in the accompanying source comment. */
 typedef struct { WORD buttons; BYTE lt,rt; short lx,ly,rx,ry; } REPORT;
 _Static_assert(sizeof(REPORT)==12,"XUSB_REPORT ABI");
 IMP HANDLE CreateFileW(const WCHAR*,DWORD,DWORD,void*,DWORD,DWORD,HANDLE);
@@ -124,7 +162,7 @@ static WCHAR clientTemp[1024];
 static void *(*vAlloc)(void),*(*vTargetAlloc)(void);
 static DWORD (*vConnect)(void*),(*vAdd)(void*,void*),(*vRemove)(void*,void*),(*vUpdate)(void*,void*,REPORT);
 static void (*vDisconnect)(void*),(*vFree)(void*),(*vTargetFree)(void*);
-/* Generated locally from a user-supplied native ViGEmClient x64 DLL. */
+/* SHA256: 5e0ede288c2e9e753386f09400c592aa872bfdb7680faef6f780e9b1720ace7c */
 static const BYTE embeddedClient[]={
 #include "embedded_vigem.inc"
 };
@@ -150,7 +188,7 @@ static int loadClient(void){
  RESOLVE(vAlloc,"vigem_alloc");RESOLVE(vConnect,"vigem_connect");RESOLVE(vDisconnect,"vigem_disconnect");RESOLVE(vFree,"vigem_free");
  RESOLVE(vTargetAlloc,"vigem_target_x360_alloc");RESOLVE(vAdd,"vigem_target_add");RESOLVE(vRemove,"vigem_target_remove");RESOLVE(vTargetFree,"vigem_target_free");RESOLVE(vUpdate,"vigem_target_x360_update");
 #undef RESOLVE
- line("Loaded embedded x64 ViGEmClient; no custom bus IOCTLs.");return 1;
+ line("Loaded embedded x64 ViGEmClient ; no custom bus IOCTLs.");return 1;
 }
 /* Windows 10/11 XInput: verify that the virtual target actually exposes its buttons. */
 typedef struct { DWORD packet; REPORT report; } XI_STATE;
@@ -352,7 +390,7 @@ static int potion(Orb*o){if(GetForegroundWindow()!=game||!sameGeometry())return 
  if(b!=1){print("Keyboard release error ");num((int)be);line("");}
  keyFault[o->kind]=b!=1;return b==1;
 }
-static void check(Orb*o){int k=o->kind;if(!frameOK[k]){reset(o);return;}int pct=orbPct[k],threshold=thresholds[k],rearm=threshold+6>100?100:threshold+6;if(pct>=rearm){o->low=0;if(o->good<3)o->good++;if(o->good>=3)o->armed=1;}else if(pct>=0&&pct<=threshold){o->good=0;if(o->low<3)o->low++;if(o->armed&&o->low>=3&&(!o->last||GetTickCount64()-o->last>=(U64)cooldowns[k])&&GetForegroundWindow()==game){unsigned manualBefore=ipc?LOAD(ipc->manual[k]):0;int ok=potion(o);o->last=GetTickCount64();if(ok==2){o->low=0;return;}o->armed=0;if(ok&&mode==2&&!hybrid){verifyState[k]=1;verifyBase[k]=pct;verifyRise[k]=0;verifyAt[k]=GetTickCount64();verifyManual[k]=manualBefore;stamp();msg(o,"Automatic response observation started; manual X/Y presses excluded.");}stamp();if(ok){print(o->name);print(": At or below approx. ");num(threshold);line("%: flask input sent; game receipt not verified.");}else msg(o,"Input failed for this flask only; rearmed after recovery or F6. Other input paths remain enabled.");if(!ok){if(mode==2&&!hybrid){verifyState[k]=3;verifyGood[k]=0;}else keyFault[k]=1;reset(o);}}}else{o->good=o->low=0;}}
+static void check(Orb*o){int k=o->kind;if(!frameOK[k]){reset(o);return;}int pct=orbPct[k],threshold=thresholds[k],rearm=threshold+6>100?100:threshold+6;if(pct>=rearm){o->low=0;if(o->good<3)o->good++;if(o->good>=3)o->armed=1;}else if(pct>=0&&pct<=threshold){o->good=0;if(o->low<3)o->low++;if(o->armed&&o->low>=3&&(!o->last||GetTickCount64()-o->last>=(U64)cooldowns[k])&&GetForegroundWindow()==game){unsigned manualBefore=ipc?LOAD(ipc->manual[k]):0;int ok=potion(o);o->last=GetTickCount64();if(ok==2){o->low=0;return;}o->armed=0;if(ok&&calibrationUses<5)calibrationUses++;if(ok&&mode==2&&!hybrid){verifyState[k]=1;verifyBase[k]=pct;verifyRise[k]=0;verifyAt[k]=GetTickCount64();verifyManual[k]=manualBefore;stamp();msg(o,"Automatic response observation started; manual X/Y presses excluded.");}stamp();if(ok){print(o->name);print(": At or below approx. ");num(threshold);line("%: flask input sent; game receipt not verified.");}else msg(o,"Input failed for this flask only; rearmed after recovery. Other input paths remain enabled.");if(!ok){if(mode==2&&!hybrid){verifyState[k]=3;verifyGood[k]=0;}else keyFault[k]=1;reset(o);}}}else{o->good=o->low=0;}}
 /* Require a substantial sustained rise after a Windows-verified pulse, without a physical press.
    Regeneration can still mimic a flask, so the log never asserts confirmed consumption. */
 static int responseDecision(int manual,int valid,int pct,int baseline,int consecutive,U64 elapsed){
@@ -373,13 +411,13 @@ static void observeResponse(void){
  }
 }
 static void help(void){
- line("PoE2 AutoPotion v0.28 | Windows x64 | Dual HUD");
+ line("PoE2 AutoPotion v0.30 | Windows x64 | Dual HUD");
  line("Keyboard HUD: life 1, mana 2. Controller HUD: life X, mana Y.");
  print("Life ");num(thresholds[0]);print("%, mana ");num(thresholds[1]);line("%; auto start, auto pause/resume, no memory reading.");
  line("Borderless windowed mode; Template-free geometry and liquid-level detection.");
- line("Controller output: independent helper process; installed ViGEmBus required. Native client supplied at build time; extracted to a temporary file in the helper and removed on normal exit. Multiple sources: hold A on desired controller until selected.");
+ line("Controller output: independent helper process; installed ViGEmBus required. Native client embedded at build time; extracted to a temporary file in the helper and removed on normal exit. Multiple sources: hold A on desired controller until selected.");
  line("ViGEmBus only: physical and virtual devices are both visible. Select virtual device in game. No hiding or driver setting changes.");line("Controller status is automatic: green = likely observed response on at least one flask with no current fault; amber = untested; red = fault/no observed response. No manual confirmation. Flask charges are not measured.");
- line("Keyboard first: no virtual controller until a stable controller HUD is detected. F7 toggles keyboard-only output. F6 recalibrates and rearms; F8 pause/resume; F9 settings; F10 logs; F11 exit.");
+ line("Keyboard first: no virtual controller until a stable controller HUD is detected. F7 toggles keyboard-only output. Auto calibration after five successful submissions (at most once per minute); F8 pause/resume; F9 settings tab; F10 logs tab; F11 exit.");
  line("PoE2 launcher: first launch chooses Steam or standalone; subsequent launches remember the selection. Already-running game is not relaunched. AutoPotion exits after the game process closes.");
  print("One flask per low episode; cooldown life/mana ms: ");num(cooldowns[0]);print("/");num(cooldowns[1]);line("; 3 samples. Zero disables timed cooldown, not recovery rearm.");
  line("Unrecognized HUD pauses input; pause manually before menus/chat.");
@@ -409,30 +447,37 @@ IMP HFONT CreateFontW(int,int,int,int,int,DWORD,DWORD,DWORD,DWORD,DWORD,DWORD,DW
 IMP int SetBkMode(HDC,int); IMP DWORD SetTextColor(HDC,DWORD); IMP BOOL TextOutA(HDC,int,int,const char*,int);
 IMP LRESULT SendMessageA(HWND,UINT,WPARAM,LPARAM); IMP BOOL MoveWindow(HWND,int,int,int,int,BOOL);
 IMP HANDLE LoadCursorW(HINSTANCE,const WCHAR*); IMP HANDLE GetStockObject(int);
-static HWND logWindow,logEdit,logScrollCheck;
+static HWND logWindow,logEdit,logScrollCheck,tabLogs,tabSettings;
+static HWND settingsEdit[4],settingsWidgets[20];static int settingsCount,activeTab,settingsReady;
+static void fillSettings(void);static int settingsCommand(int id);static int initSettings(void);static void selectTab(int tab);
 static int logVisible,autoScroll=1;static U64 lastLogRefresh,displayTrimmed;
 static void refreshLogs(int force);
 static void hideLogs(void){int focused=GetForegroundWindow()==logWindow;ShowWindow(logWindow,0);logVisible=0;if(focused&&game&&IsWindow(game))SetForegroundWindow(game);}
-static void layoutLogs(HWND w){RECT r;if(!GetClientRect(w,&r))return;if(logScrollCheck)MoveWindow(logScrollCheck,10,5,160,24,1);if(logEdit)MoveWindow(logEdit,8,34,r.right>16?r.right-16:1,r.bottom>42?r.bottom-42:1,1);}
+static void layoutLogs(HWND w){RECT r;if(!GetClientRect(w,&r))return;if(logScrollCheck)MoveWindow(logScrollCheck,10,38,160,24,1);if(logEdit)MoveWindow(logEdit,8,67,r.right>16?r.right-16:1,r.bottom>75?r.bottom-75:1,1);}
+static void selectTab(int tab){if(tab&&!settingsReady)tab=0;activeTab=tab;SendMessageA(tabLogs,0xF1,tab==0,0);SendMessageA(tabSettings,0xF1,tab==1,0);ShowWindow(logEdit,tab?0:5);ShowWindow(logScrollCheck,tab?0:5);for(int i=0;i<settingsCount;i++)ShowWindow(settingsWidgets[i],tab?5:0);if(!tab)refreshLogs(1);}
 static void scrollToEnd(void){if(logEdit){SendMessageA(logEdit,0xB1,(WPARAM)logLen,(LPARAM)logLen);SendMessageA(logEdit,0xB7,0,0);}}
 static LRESULT logProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(m==0x10){hideLogs();return 0;}
  if(m==5){layoutLogs(w);return 0;}
+ if(m==0x24){POINT *p=(POINT*)lp;p[3].x=480;p[3].y=430;return 0;}
+ if(m==0x111&&((wp>>16)&0xffff)==0){int id=(int)(wp&0xffff);if(id==102||id==103){selectTab(id==103);return 0;}if(id>=201&&id<=203&&settingsCommand(id))return 0;}
  if(m==0x111&&logScrollCheck&&(HWND)lp==logScrollCheck&&((wp>>16)&0xffff)==0){autoScroll=SendMessageA(logScrollCheck,0xF0,0,0)==1;if(autoScroll){refreshLogs(1);scrollToEnd();}return 0;}
  return DefWindowProcW(w,m,wp,lp);
 }
 static int initLogs(void){
  HINSTANCE h=GetModuleHandleW(NULL);WCLASS c={0};c.proc=logProc;c.instance=h;c.cursor=LoadCursorW(NULL,(const WCHAR*)32512);c.background=(HBRUSH)6;c.name=(const WCHAR*)L"PoE2AutoPotionLogs15";if(!RegisterClassW(&c))return 0;
- logWindow=CreateWindowExW(0,c.name,(const WCHAR*)L"PoE2 AutoPotion - Diagnostics (F10 hide, F11 exit)",0x00CF0000UL,100,100,760,440,NULL,NULL,h,NULL);if(!logWindow)return 0;
+ logWindow=CreateWindowExW(0,c.name,(const WCHAR*)L"PoE2 AutoPotion - Control Panel (F9 settings, F10 logs)",0x00CF0000UL,100,100,760,440,NULL,NULL,h,NULL);if(!logWindow)return 0;
+ tabLogs=CreateWindowExW(0,L"BUTTON",L"Logs",0x50011004UL,8,6,120,27,logWindow,(HANDLE)(U64)102,h,NULL);
+ tabSettings=CreateWindowExW(0,L"BUTTON",L"Flask Settings",0x50011004UL,132,6,150,27,logWindow,(HANDLE)(U64)103,h,NULL);
  logScrollCheck=CreateWindowExW(0,(const WCHAR*)L"BUTTON",(const WCHAR*)L"Auto-scroll",0x50010003UL,10,5,160,24,logWindow,(HANDLE)(U64)101,h,NULL);
  logEdit=CreateWindowExW(0x200,(const WCHAR*)L"EDIT",(const WCHAR*)L"",0x50300844UL,8,34,700,350,logWindow,NULL,h,NULL);
- if(!logEdit||!logScrollCheck){DestroyWindow(logWindow);logWindow=logEdit=logScrollCheck=NULL;return 0;}
+ if(!logEdit||!logScrollCheck||!tabLogs||!tabSettings){DestroyWindow(logWindow);logWindow=logEdit=logScrollCheck=NULL;return 0;}
  SendMessageA(logScrollCheck,0x30,(WPARAM)GetStockObject(17),1);SendMessageA(logScrollCheck,0xF1,1,0);
- SendMessageA(logEdit,0x30,(WPARAM)GetStockObject(11),1);layoutLogs(logWindow);return 1;
+ SendMessageA(logEdit,0x30,(WPARAM)GetStockObject(11),1);SendMessageA(tabLogs,0x30,(WPARAM)GetStockObject(17),1);SendMessageA(tabSettings,0x30,(WPARAM)GetStockObject(17),1);layoutLogs(logWindow);return 1;
 }
 static int adjustLogPos(int p,U64 trimmed){if(p<0||(U64)p<trimmed)return 0;U64 v=(U64)p-trimmed;return v>(U64)logLen?logLen:(int)v;}
 static void refreshLogs(int force){
- if(!logEdit||!logVisible||(!force&&(!logDirty||GetTickCount64()-lastLogRefresh<1000)))return;
+ if(!logEdit||!logVisible||activeTab||(!force&&(!logDirty||GetTickCount64()-lastLogRefresh<1000)))return;
  if(!logDirty){if(autoScroll&&force)scrollToEnd();return;}
  int anchor=0;DWORD selStart=0,selEnd=0;U64 trimmed=logTrimmed-displayTrimmed;
  if(!autoScroll){int first=(int)SendMessageA(logEdit,0xCE,0,0);anchor=(int)SendMessageA(logEdit,0xBB,(WPARAM)first,0);SendMessageA(logEdit,0xB0,(WPARAM)&selStart,(LPARAM)&selEnd);}
@@ -446,18 +491,11 @@ static void refreshLogs(int force){
  SendMessageA(logEdit,0xB,1,0);InvalidateRect(logEdit,NULL,1);
  displayTrimmed=logTrimmed;lastLogRefresh=GetTickCount64();logDirty=0;
 }
-static void toggleLogs(void){
- if(!logWindow)return;
- if(logVisible){hideLogs();line("Diagnostics closed; monitoring resumes when game is focused.");}
- else{
-  logVisible=1;
-  ShowWindow(logWindow,9); /* Restore if minimized. */
-  SetWindowPos(logWindow,(HWND)(U64)-1,0,0,0,0,0x0001|0x0002|0x0040); /* HWND_TOPMOST, preserve position and size. */
-  SetForegroundWindow(logWindow);
-  line("Diagnostics opened. Monitoring continues whenever PoE2 is foreground.");
-  refreshLogs(1);
- }
+static void openPanel(int tab){
+ if(!logWindow)return;if(!logVisible){fillSettings();logVisible=1;}ShowWindow(logWindow,9);
+ selectTab(tab);SetWindowPos(logWindow,(HWND)(U64)-1,0,0,0,0,0x0001|0x0002|0x0040);SetForegroundWindow(logWindow);
 }
+static void toggleLogs(void){if(!logWindow)return;if(logVisible&&!activeTab){hideLogs();line("Control panel closed; monitoring follows game focus.");}else openPanel(0);}
 #define RGB_(r,g,b) ((DWORD)(r)|((DWORD)(g)<<8)|((DWORD)(b)<<16))
 /* Compact color-keyed HUD: status lamp plus input-device pictogram. */
 #define OVR_W 88
@@ -545,7 +583,7 @@ static int appendWide(WCHAR*dest,int cap,const WCHAR*src){int n=0;while(n<cap&&d
 static WCHAR launchIni[1024],launchTarget[1024];
 static void initLaunchIni(void){DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",launchIni,900);if(!n||n>=900){launchIni[0]=0;return;}if(!appendWide(launchIni,1024,L"\\PoE2-AutoPotion.ini"))launchIni[0]=0;}
 /* User settings: four bounded numeric fields, saved alongside launcher settings. */
-static HWND settingsWindow,settingsEdit[4];static int settingsVisible;
+
 static const WCHAR *settingKeys[4]={L"LifeThreshold",L"LifeCooldownMs",L"ManaThreshold",L"ManaCooldownMs"};
 static int parseSetting(const WCHAR *p,int lo,int hi,int *out){int n=0,digits=0;while(*p==' '||*p=='\t')p++;while(*p>='0'&&*p<='9'){if(n>60000)return 0;n=n*10+(*p++-'0');digits++;}while(*p==' '||*p=='\t')p++;if(*p||!digits||n<lo||n>hi)return 0;*out=n;return 1;}
 static int getSetting(int i){return i%2?cooldowns[i/2]:thresholds[i/2];}
@@ -554,19 +592,16 @@ static int validSetting(int i,const WCHAR *p,int *v){return parseSetting(p,i%2?0
 static void loadSettings(void){if(!launchIni[0])return;for(int i=0;i<4;i++){WCHAR b[32];int v;if(GetPrivateProfileStringW(L"Flasks",settingKeys[i],L"",b,32,launchIni)&&validSetting(i,b,&v))putSetting(i,v);}}
 static int saveSettings(void){if(!launchIni[0])return 0;int ok=1;for(int i=0;i<4;i++){WCHAR b[24];wdecimal(b,getSetting(i));if(!WritePrivateProfileStringW(L"Flasks",settingKeys[i],b,launchIni))ok=0;}return ok;}
 static void setField(int i,int v){char b[16];int p=15;b[p]=0;do{b[--p]=(char)('0'+v%10);v/=10;}while(v);SendMessageA(settingsEdit[i],0xC,0,(LPARAM)(b+p));}
-static void fillSettings(void){for(int i=0;i<4;i++)setField(i,getSetting(i));}
-static void hideSettings(void){int focused=GetForegroundWindow()==settingsWindow;ShowWindow(settingsWindow,0);settingsVisible=0;if(focused&&game&&IsWindow(game))SetForegroundWindow(game);}
-static LRESULT settingsProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
- if(m==0x10){hideSettings();return 0;}
- if(m==0x111&&((wp>>16)&0xffff)==0){int id=(int)(wp&0xffff);
-  if(id==201){int v[4];for(int i=0;i<4;i++){WCHAR b[32];GetWindowTextW(settingsEdit[i],b,32);if(!validSetting(i,b,&v[i])){MessageBoxW(w,L"Threshold must be 1 to 99 percent. Cooldown must be 0 to 60000 ms.",L"Invalid flask setting",0x30);return 0;}}
-   for(int k=0;k<2;k++){if(v[2*k]!=thresholds[k]||v[2*k+1]!=cooldowns[k]){Orb *o=k?&mana:&life;cancelOne(k);reset(o);o->armed=1;o->last=0;}}for(int i=0;i<4;i++)putSetting(i,v[i]);stamp();print("Flask settings updated: life ");num(thresholds[0]);print("% / ");num(cooldowns[0]);print(" ms; mana ");num(thresholds[1]);print("% / ");num(cooldowns[1]);line(" ms.");if(!saveSettings())MessageBoxW(w,L"Settings applied for this session, but could not save to the INI file.",L"AutoPotion",0x30);hideSettings();return 0;
-  }if(id==202){hideSettings();return 0;}if(id==203){setField(0,60);setField(1,0);setField(2,33);setField(3,1500);return 0;}
- }return DefWindowProcW(w,m,wp,lp);
+static void fillSettings(void){for(int i=0;i<4;i++)if(settingsEdit[i])setField(i,getSetting(i));}
+static int settingsCommand(int id){
+ if(id==201){int v[4];for(int i=0;i<4;i++){WCHAR b[32];GetWindowTextW(settingsEdit[i],b,32);if(!validSetting(i,b,&v[i])){MessageBoxW(logWindow,L"Threshold must be 1 to 99 percent. Cooldown must be 0 to 60000 ms.",L"Invalid flask setting",0x30);return 1;}}
+  for(int k=0;k<2;k++)if(v[2*k]!=thresholds[k]||v[2*k+1]!=cooldowns[k]){Orb*o=k?&mana:&life;cancelOne(k);reset(o);o->armed=1;o->last=0;}
+  for(int i=0;i<4;i++)putSetting(i,v[i]);stamp();print("Flask settings updated: life ");num(thresholds[0]);print("% / ");num(cooldowns[0]);print(" ms; mana ");num(thresholds[1]);print("% / ");num(cooldowns[1]);line(" ms.");
+  if(!saveSettings())MessageBoxW(logWindow,L"Settings applied for this session, but could not save to the INI file.",L"AutoPotion",0x30);selectTab(0);return 1;
+ }if(id==202){fillSettings();selectTab(0);return 1;}if(id==203){setField(0,60);setField(1,0);setField(2,33);setField(3,1500);return 1;}return 0;
 }
-static HWND settingsControl(const WCHAR *cls,const WCHAR *text,DWORD style,DWORD ex,int x,int y,int w,int h,int id){HWND c=CreateWindowExW(ex,cls,text,style,x,y,w,h,settingsWindow,(HANDLE)(U64)id,GetModuleHandleW(NULL),NULL);if(c)SendMessageA(c,0x30,(WPARAM)GetStockObject(17),1);return c;}
-static int initSettings(void){HINSTANCE h=GetModuleHandleW(NULL);WCLASS c={0};c.proc=settingsProc;c.instance=h;c.cursor=LoadCursorW(NULL,(const WCHAR*)32512);c.background=(HBRUSH)6;c.name=L"PoE2AutoPotionSettings28";if(!RegisterClassW(&c))return 0;
- settingsWindow=CreateWindowExW(8,c.name,L"PoE2 AutoPotion - Flask settings (F9)",0x00C80000UL,180,140,440,330,NULL,NULL,h,NULL);if(!settingsWindow)return 0;
+static HWND settingsControl(const WCHAR *cls,const WCHAR *text,DWORD style,DWORD ex,int x,int y,int w,int h,int id){HWND c=CreateWindowExW(ex,cls,text,style&~0x10000000UL,x,y+38,w,h,logWindow,(HANDLE)(U64)id,GetModuleHandleW(NULL),NULL);if(c){SendMessageA(c,0x30,(WPARAM)GetStockObject(17),1);settingsWidgets[settingsCount++]=c;}return c;}
+static int initSettings(void){if(!logWindow)return 0;
  settingsControl(L"STATIC",L"Life flask (1 / X)",0x50000000,0,18,15,390,22,0);
  settingsControl(L"STATIC",L"Trigger (%)",0x50000000,0,18,43,160,22,0);
  settingsControl(L"STATIC",L"Cooldown (ms)",0x50000000,0,210,43,170,22,0);
@@ -579,9 +614,9 @@ static int initSettings(void){HINSTANCE h=GetModuleHandleW(NULL);WCLASS c={0};c.
  settingsEdit[3]=settingsControl(L"EDIT",L"",0x50012080,0x200,210,157,170,26,213);
  settingsControl(L"STATIC",L"0 = no timed cooldown. Rearms after recovery above the trigger.",0x50000000,0,18,198,396,37,0);
  HWND save=settingsControl(L"BUTTON",L"Save",0x50010001,0,18,244,110,30,201),cancel=settingsControl(L"BUTTON",L"Cancel",0x50010000,0,144,244,110,30,202),defaults=settingsControl(L"BUTTON",L"Defaults",0x50010000,0,270,244,110,30,203);
- for(int i=0;i<4;i++)if(!settingsEdit[i]){DestroyWindow(settingsWindow);settingsWindow=NULL;return 0;}if(!save||!cancel||!defaults){DestroyWindow(settingsWindow);settingsWindow=NULL;return 0;}fillSettings();return 1;
+ for(int i=0;i<4;i++)if(!settingsEdit[i])return 0;if(!save||!cancel||!defaults)return 0;fillSettings();selectTab(0);return 1;
 }
-static void toggleSettings(void){if(!settingsWindow){line("Settings window unavailable.");return;}if(settingsVisible){hideSettings();return;}fillSettings();settingsVisible=1;cancelPending();clearSamples();ShowWindow(settingsWindow,9);SetWindowPos(settingsWindow,(HWND)(U64)-1,0,0,0,0,0x0001|0x0002|0x0040);SetForegroundWindow(settingsWindow);line("F9 settings opened; flask monitoring paused until closed.");}
+static void toggleSettings(void){if(settingsReady)openPanel(1);else line("Flask settings unavailable.");}
 
 /* Avoid launching a second client, including clients still loading. Conservative for PoE1. */
 static int gameProcessRunning(void){HANDLE h=CreateToolhelp32Snapshot(2,0);if(h==BAD_HANDLE)return -1;PROCESS_ENTRY e;e.size=sizeof(e);if(!Process32FirstW(h,&e)){CloseHandle(h);return -1;}int found=0;do{if(wprefix(e.exe,L"PathOfExile")){found=1;break;}}while(Process32NextW(h,&e));DWORD err=found?0:GetLastError();CloseHandle(h);return found?1:err==18?0:-1;}
@@ -600,12 +635,11 @@ static int chooseLaunchTarget(void){launchTarget[0]=0;int answer=MessageBoxW(NUL
 static void launchPoE(void){int exists=gameProcessRunning();if(exists){line(exists>0?"Game process already running; automatic launch skipped.":"Unable to enumerate processes; launch skipped to avoid duplicate game.");return;}if(launchIni[0])GetPrivateProfileStringW(L"Launcher",L"Target",L"",launchTarget,1024,launchIni);int steam=wprefix(launchTarget,L"steam://rungameid/2694490");if(!steam&&(!launchTarget[0]||GetFileAttributesW(launchTarget)==0xffffffffUL)){if(!chooseLaunchTarget()){line("Game launch cancelled; monitoring continues.");return;}steam=wprefix(launchTarget,L"steam://rungameid/2694490");}if(gameProcessRunning()!=0){line("Game already open or process check unavailable; launch skipped.");return;}static WCHAR cwd[1024];const WCHAR*dir=NULL;if(!steam){int i=0,last=-1;while(launchTarget[i]&&i<1023){cwd[i]=launchTarget[i];if(cwd[i]=='\\'||cwd[i]=='/')last=i;i++;}if(last>=0){cwd[last+1]=0;dir=cwd;}}
  U64 result=(U64)ShellExecuteW(NULL,L"open",launchTarget,NULL,dir,1);if(result<=32){stamp();print("Game launch failed; ShellExecute code ");num((int)result);line(". Launch manually or delete the saved launcher INI to reselect.");MessageBoxW(NULL,L"Could not open the selected PoE2 launcher. Open PoE2 manually, or delete %LOCALAPPDATA%\\PoE2-AutoPotion.ini to choose again next time.",L"AutoPotion - launch failed",0x00040030);return;}if(launchIni[0]&&!WritePrivateProfileStringW(L"Launcher",L"Target",launchTarget,launchIni))line("Could not save launcher preference; selection may be requested next time.");stamp();line(steam?"PoE2 Steam launch requested.":"PoE2 standalone launch requested.");}
 
-void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NULL,0,L"Local\\PoE2AutoPotion28");if(!singleton||GetLastError()==183)ExitProcess(0);SetProcessDPIAware();boot=GetTickCount64();if(!initOverlay())ExitProcess(1);initLogs();int wasActive=0,running=0;U64 lastSample=0;int previousFrames=-1,lastStableMode=0;initLaunchIni();loadSettings();initSettings();help();int launchPending=1;line("Keyboard input ready independently of controller. Controller helper starts on demand when controller HUD is detected.");while(1){
- pumpOverlay();refreshLogs(0); HWND fg=GetForegroundWindow();int active=gameWindow(fg);int rec=edge(0,0x75),toggle=edge(1,0x77),quit=edge(2,0x7A),show=edge(3,0x79),fallback=edge(4,0x76),settings=edge(5,0x78);if(quit)break;if(settings){toggleSettings();fg=GetForegroundWindow();active=gameWindow(fg);}if(show){toggleLogs();fg=GetForegroundWindow();active=gameWindow(fg);}if(!active||settingsVisible)hideOverlay();
+void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NULL,0,L"Local\\PoE2AutoPotion28");if(!singleton||GetLastError()==183)ExitProcess(0);SetProcessDPIAware();boot=GetTickCount64();if(!initOverlay())ExitProcess(1);initLogs();int wasActive=0,running=0;U64 lastSample=0;int previousFrames=-1,lastStableMode=0;initLaunchIni();loadSettings();settingsReady=initSettings();if(!settingsReady)line("Settings controls unavailable; logs remain available.");calibrationLast=boot;help();int launchPending=1;line("Keyboard input ready independently of controller. Controller helper starts on demand when controller HUD is detected.");while(1){
+ pumpOverlay();refreshLogs(0); HWND fg=GetForegroundWindow();int active=gameWindow(fg);int toggle=edge(1,0x77),quit=edge(2,0x7A),show=edge(3,0x79),fallback=edge(4,0x76),settings=edge(5,0x78);if(quit)break;if(settings){toggleSettings();fg=GetForegroundWindow();active=gameWindow(fg);}if(show){toggleLogs();fg=GetForegroundWindow();active=gameWindow(fg);}if(!active)hideOverlay();
  if(!launchPending&&gameClosed(active))break;
  if(fallback){hybrid=!hybrid;resetVerify();clearSamples();keyFault[0]=keyFault[1]=0;life.armed=mana.armed=1;line(hybrid?"F7: keyboard-only flask output 1/2; no new controller helper will start.":"F7: automatic native controller output restored.");}
- if(active&&(fg!=game||!sameGeometry()||!mem)){resetVerify();invalidate();game=fg;if(geometry(game,&area,&origin)&&setupCapture()){stamp();print("Game capture: ");num(area.right);print(" x ");num(area.bottom);line(" client pixels.");}else{line("Capture unavailable; retrying.");Sleep(250);}}
- if(rec){resetVerify();invalidate();keyFault[0]=keyFault[1]=0;life.armed=mana.armed=1;line("Automatic recalibration requested; both flasks rearmed.");}
+ if(active&&(fg!=game||!sameGeometry()||!mem)){resetVerify();invalidate();clearCalibration();game=fg;if(geometry(game,&area,&origin)&&setupCapture()){stamp();print("Game capture: ");num(area.right);print(" x ");num(area.bottom);line(" client pixels.");}else{line("Capture unavailable; retrying.");Sleep(250);}}
  if(!active&&wasActive){cancelPending();clearSamples();candidate=consecutive=0;line("AUTO PAUSED: game not focused.");}
  if(active&&!wasActive){clearSamples();candidate=consecutive=0;line("Game focused; verifying HUD.");}
  wasActive=active;if(toggle){enabled=!enabled;resetVerify();clearSamples();line(enabled?"Automatic monitoring enabled.":"MANUAL PAUSE: F8 to resume.");}
@@ -616,10 +650,10 @@ void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NU
    else {launchPending=0;line("Launching PoE2 immediately; keyboard mode does not wait for ViGEmBus.");launchPoE();}
  }
  int canRun=0;
- if(active&&!settingsVisible&&mem&&sameGeometry()&&capture()&&GetForegroundWindow()==game){
-  int sc=100,detected=identify(&sc);if(detected&&detected==candidate&&ab(sc-hudScale)<=2&&layoutScore(detected,hudScale)>=60)sc=hudScale;if(!detected){cancelPending();if(mode||running)line("HUD not recognized; input paused.");invalidate();frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;}
-  else{if(detected!=candidate||sc!=hudScale){cancelPending();candidate=detected;hudScale=sc;consecutive=1;clearSamples();}else if(consecutive<3)consecutive++;
-   if(consecutive>=3){if(lastStableMode&&lastStableMode!=detected)resetVerify();lastStableMode=detected;if(mode!=detected||!life.ready||!mana.ready){if(mode!=detected){keyFault[0]=keyFault[1]=0;}mode=detected;life.b=makeBounds(mode,0,sc);mana.b=makeBounds(mode,1,sc);life.ready=mana.ready=1;clearSamples();stamp();line(mode==1?"KEYBOARD HUD detected (1 / 2).":"CONTROLLER HUD detected (X / Y). ");report(&life);report(&mana);}else{life.b=makeBounds(mode,0,sc);mana.b=makeBounds(mode,1,sc);}
+ if(active&&mem&&sameGeometry()&&capture()&&GetForegroundWindow()==game){
+  int sc=100,detected=identify(&sc);if(detected&&detected==candidate&&ab(sc-hudScale)<=2&&layoutScore(detected,hudScale)>=60)sc=hudScale;if(!detected){calTrial=0;cancelPending();if(mode||running)line("HUD not recognized; input paused.");invalidate();frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;}
+  else{if(detected!=candidate||sc!=hudScale){calTrial=0;cancelPending();candidate=detected;hudScale=sc;consecutive=1;clearSamples();}else if(consecutive<3)consecutive++;
+   if(consecutive>=3){if(lastStableMode&&lastStableMode!=detected)resetVerify();lastStableMode=detected;if(mode!=detected||!life.ready||!mana.ready){if(mode!=detected){keyFault[0]=keyFault[1]=0;}mode=detected;life.b=calibratedBounds(mode,0,sc);mana.b=calibratedBounds(mode,1,sc);life.ready=mana.ready=1;clearSamples();stamp();line(mode==1?"KEYBOARD HUD detected (1 / 2).":"CONTROLLER HUD detected (X / Y). ");report(&life);report(&mana);}else{life.b=calibratedBounds(mode,0,sc);mana.b=calibratedBounds(mode,1,sc);}
     for(int k=0;k<2;k++){Orb*o=k?&mana:&life;orbScores[k]=rimScore(o->b);orbPct[k]=orbScores[k]>=42?estimate(o):-1;frameOK[k]=orbPct[k]>=0;orbBand[k]=frameOK[k]?band(o->b,100-thresholds[k],k):0;}
     if(mode==2)for(int k=0;k<2;k++)if(!frameOK[k])cancelOne(k);
     int mask=frameOK[0]|(frameOK[1]<<1);if(mask!=previousFrames){stamp();line(frameOK[0]?"Life orb rim and liquid boundary verified.":"Life orb rim or liquid boundary uncertain; life input paused.");line(frameOK[1]?"Mana orb rim and liquid boundary verified.":"Mana orb rim or liquid boundary uncertain; mana input paused.");previousFrames=mask;}
@@ -630,11 +664,12 @@ void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NU
       if(!launchHelper()){line("Controller helper launch failed; keyboard mode remains available. F7 selects keyboard fallback.");closeHelper();xiFault=1;}
     }
     observeResponse();
+    if(enabled&&verifyState[0]!=1&&verifyState[1]!=1)calibrationStep();else calTrial=0;
     canRun=enabled&&(mode==1||hybrid||(nativeMode&&!xiFault&&ipc&&!LOAD(ipc->fault)))&&(frameOK[0]||frameOK[1])&&GetForegroundWindow()==game;
     if(canRun){if(!running)line("Monitoring: game foreground; see per-flask verification status.");check(&life);if(enabled&&GetForegroundWindow()==game)check(&mana);}
    }else if(running)line("HUD transition: temporarily paused.");
   }
   if(GetTickCount64()-lastSample>=1500){lastSample=GetTickCount64();stamp();print("HUD edge confidence KBM/controller: ");num(hudScores[0]);print("/");num(hudScores[1]);print("; scale ");num(sc);print("%; life ");if(orbPct[0]<0)print("?");else num(orbPct[0]);print("%; mana ");if(orbPct[1]<0)print("?");else num(orbPct[1]);print("%; ");num(thresholds[0]);print("% life / ");num(thresholds[1]);print("% mana row colour count (of 13) ");num(orbBand[0]);print("/");num(orbBand[1]);print("; rim confidence L/M ");num(orbScores[0]);print("/");num(orbScores[1]);print("; output ");line(mode==2?(hybrid?"hybrid keyboard":nativeMode?"merged XInput passthrough":"bridge unavailable"):mode==1?"keyboard":"waiting");if(mode==2&&ipc&&helperProcess){stamp();print("Bridge route source slot ");num(LOAD(ipc->source)+1);print(" -> virtual slot ");num(LOAD(ipc->target)+1);print("; ready ");num(LOAD(ipc->ready));print("; fault ");num(LOAD(ipc->fault));print("; last command/result ");num(LOAD(ipc->command));print("/");num(LOAD(ipc->result));U64 beat=LOAD(ipc->heartbeat),now=GetTickCount64();print("; helper heartbeat age ms ");num(beat&&now>=beat?(int)(now-beat):0);line("");}if(mode==2){stamp();print("Controller verification: life ");print(verifyLabel(0));print("; mana ");line(verifyLabel(1));}}
- }else{cancelPending();clearSamples();candidate=consecutive=0;frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;if(active&&GetTickCount64()-lastSample>=1500){lastSample=GetTickCount64();stamp();line("Game active but screen capture unavailable.");}}
- running=canRun&&enabled;updateOverlay(active&&!settingsVisible,running);Sleep(100);
- }hideOverlay();if(settingsWindow)DestroyWindow(settingsWindow);if(logWindow)DestroyWindow(logWindow);DestroyWindow(overlay);closeHelper();CloseHandle(singleton);releaseCapture();ExitProcess(0);}
+ }else{calTrial=0;cancelPending();clearSamples();candidate=consecutive=0;frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;if(active&&GetTickCount64()-lastSample>=1500){lastSample=GetTickCount64();stamp();line("Game active but screen capture unavailable.");}}
+ running=canRun&&enabled;updateOverlay(active,running);Sleep(100);
+ }hideOverlay();if(logWindow)DestroyWindow(logWindow);DestroyWindow(overlay);closeHelper();CloseHandle(singleton);releaseCapture();ExitProcess(0);}

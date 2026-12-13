@@ -6,7 +6,8 @@
 - Captures the lower HUD area using desktop GDI capture and a 32-bit DIB; no game process memory access is needed for this detection path.
 - Scores HUD layout edges across candidate scale values; checks orb rims and samples 13 points across horizontal rows to estimate liquid fill.
 - Uses independent per-flask state machines with three low samples, a configurable cooldown, and a six-percentage-point rearm margin (capped at 100%).
-- Renders a transparent non-activating overlay and attempts clock-plate detection with a scaled fallback. Maintains settings and an in-memory bounded diagnostic log.
+- Counts successful Windows-side flask submissions (not game-confirmed uses); after five, waits at least 60 seconds between checks and for both orbs to be confidently visible, high and above their rearm thresholds. Searches offsets within four reference pixels, requires a rim score increase of at least seven points and high-resource estimates within four percentage points of the current reading for three consecutive frames. Only alignment changes; flask arming, cooldowns and verification persist.
+- Renders a transparent non-activating overlay and attempts clock-plate detection with a scaled fallback. Maintains persistent settings and an in-memory bounded diagnostic log in one Win32 panel with two tab-style selectors. The game foreground state controls monitoring independently of panel visibility.
 
 ## Controller helper
 

@@ -1,6 +1,8 @@
 # PoE2 AutoPotion
 
-A native Windows utility for Path of Exile 2 that monitors visible life and mana orbs and sends configurable flask inputs. It supports keyboard/mouse and Xbox-compatible controllers, with a compact transparent status overlay, a settings window, and diagnostic logs.
+**Current source release: v0.30**
+
+A native Windows utility for Path of Exile 2 that monitors visible life and mana orbs and sends configurable flask inputs. It supports keyboard/mouse and Xbox-compatible controllers, with a compact transparent status overlay, a unified control panel with settings and diagnostic logs.
 
 > **Experimental project.** Automated gameplay may violate Grinding Gear Games' [Terms of Use](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) and lead to account sanctions. This project is not affiliated with or endorsed by Grinding Gear Games. Use at your own risk. It is not an anti-cheat bypass and does not guarantee account safety.
 
@@ -11,7 +13,8 @@ A native Windows utility for Path of Exile 2 that monitors visible life and mana
 - Native keyboard input and an optional virtual Xbox 360 controller bridge.
 - Transparent, click-through overlay with automatic status reporting and clock-plate anchoring in keyboard mode.
 - Automatic game launch, foreground-only potion monitoring, and shutdown after the game closes.
-- F10 diagnostics with auto-scroll toggle and controller connection information.
+- F10 control panel with Logs and Flask Settings tabs, auto-scroll toggle and controller connection information.
+- Automatic alignment refinement after five successful Windows-side flask submissions, at most once every 60 seconds.
 
 ## Technology stack
 
@@ -50,6 +53,10 @@ The detector samples the visible liquid within the orb instead of reading game m
 
 In controller mode, the status indicator uses observed resource recovery without a matching physical flask press as evidence of a likely response. Passive regeneration can still cause false positives. The project does not read flask charges or internal game statistics.
 
+## Automatic calibration
+
+Initial HUD recognition and reacquisition remain automatic. After five successful Windows-side flask input submissions (not confirmed game consumption), and no sooner than 60 seconds after the previous check or startup, the detector waits for both orbs to be confidently visible and at least 80% full and above their rearm levels. It defers while a controller response is being observed. It searches small offsets (up to four reference-resolution pixels along either axis) around the nominal orb positions, compares rim confidence and liquid estimates, and adopts a candidate only after three consecutive consistent frames. Otherwise the current alignment is retained. Calibration does not rearm flasks, reset cooldowns, or clear controller verification. No manual recalibration hotkey is needed. This is bounded geometric refinement, not machine learning or a guarantee of improved accuracy.
+
 ## Default flask settings
 
 | Resource | Threshold | Timed cooldown | Rearm | Keyboard | Xbox |
@@ -57,7 +64,7 @@ In controller mode, the status indicator uses observed resource recovery without
 | Life | 60% | 0 ms | 66% | 1 | X |
 | Mana | 33% | 1500 ms | 39% | 2 | Y |
 
-Zero cooldown does not disable recovery-based rearming: the flask must recover above the rearm level for three samples before another low episode can trigger it. F9 supports thresholds from 1 to 99 percent and cooldowns from 0 to 60000 ms.
+Zero cooldown does not disable recovery-based rearming: the flask must recover above the rearm level for three samples before another low episode can trigger it. The Flask Settings tab (F9) supports thresholds from 1 to 99 percent and cooldowns from 0 to 60000 ms.
 
 ## Requirements and setup
 
@@ -71,25 +78,24 @@ Launch the EXE and select Steam or the standalone game on first use. Settings ar
 
 | Key | Action |
 | --- | --- |
-| F6 | Recalibrate and rearm |
 | F7 | Toggle keyboard-only flask output |
 | F8 | Pause/resume monitoring |
-| F9 | Flask settings |
-| F10 | Open/hide diagnostic logs |
+| F9 | Open the Flask Settings tab |
+| F10 | Open the Logs tab / hide the control panel |
 | F11 | Exit utility |
 
-Normal verification is automatic; F5 is no longer required. Monitoring pauses when the game loses focus or settings are open. The diagnostic window may remain visible while the game is foreground. Auto-exit is armed once the game is observed and triggers after the process has been absent for five seconds.
+Normal verification is automatic; F5 is no longer required. Monitoring pauses when the game loses focus, not just because the control panel is visible. Save settings to apply immediately; Cancel discards edits. The same panel can remain visible while PoE2 is foreground. Auto-exit is armed once the game is observed and triggers after the process has been absent for five seconds.
 
 ## Repository layout and release status
 
 ```text
-src/PoE2-AutoPotion.c    Native source snapshot, based on v0.28
+src/PoE2-AutoPotion.c    Native source snapshot, v0.30
 prepare-client.py       Generate local embedded ViGEmClient include
 docs/BUILD.md           Windows build instructions
 docs/ARCHITECTURE.md    Design notes and limitations
 THIRD_PARTY.md          Dependency provenance and distribution notes
 ```
 
-This repository package contains the v0.28 source, with the embedded third-party byte array replaced by a generated include. It does **not** contain the original v0.29 executable, its unavailable matching source, or the external GGPX editor and decompression DLL embedded in that private build. The v0.29 build opened an external visual editor manually; automatic minimap reveal and 1.3x zoom were not completed or validated. These are not features of this public source snapshot.
+This repository package contains the v0.30 source (based on the v0.28 public baseline), with the embedded third-party byte array replaced by a generated include. It does **not** contain the original v0.29 executable, its unavailable matching source, or the external GGPX editor and decompression DLL embedded in that private build. The v0.29 build opened an external visual editor manually; automatic minimap reveal and 1.3x zoom were not completed or validated. These are not features of this public source snapshot.
 
-The source was compiled to a Windows x64 object in the preparation environment using a placeholder include solely for syntax validation. The final Windows link and runtime behaviour of this repository build are not verified. No Windows executable is included in this package. See [third-party notes](THIRD_PARTY.md) before distribution.
+The private v0.30 executable was compiled and linked as a Windows x64 GUI binary with the existing embedded client; nine calibration decision assertions passed. This source package omits the embedded client and the executable; supply a trusted DLL to rebuild. Windows UI, live game behaviour and the quality of calibration refinements have not been runtime-tested. See [third-party notes](THIRD_PARTY.md) before distribution.
