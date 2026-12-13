@@ -24,3 +24,5 @@ The same executable can launch as a separate helper with shared-memory state. Th
 The packer writes a ZIP payload followed by an `APMAP001` footer and 64-bit little-endian ZIP length. The frontend validates bounds and extracts via Windows system tar. Temporary files are cleaned after editor exit, best effort. A crash may leave files. The main executable path and controller architecture remain unchanged.
 
 The v0.35 GUI preview creates all Map Tools widgets as Win32 child controls of the F10 panel and logs control initialization failures. Selecting a failed tab now displays an explicit warning.
+
+The v0.36 preview reads Steam registry roots and VDF library paths, checks common C:/D: locations and displays an existing bundle index. It does not alter PoeRedux JSON or automatically apply patches. First-open state is persisted in the AutoPotion INI. Game-exit monitoring no longer depends on editor status; owned editor windows receive WM_CLOSE and the runtime is cleaned after normal exit. If the editor does not exit within the grace period, it is left intact to avoid interrupting disk operations.

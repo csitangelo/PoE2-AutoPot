@@ -1,4 +1,4 @@
-/* PoE2 AutoPotion 0.35-gui-preview. Native Windows x64; screen color detection only. */
+/* PoE2 AutoPotion 0.36-gui-preview. Native Windows x64; screen color detection only. */
 typedef unsigned char BYTE; typedef void *HMODULE; typedef unsigned long DWORD; typedef unsigned long long U64; typedef unsigned short WORD; typedef int BOOL; typedef void *HANDLE; typedef void *HWND; typedef void *HDC; typedef unsigned int UINT; typedef long LONG; typedef unsigned short WCHAR;
 #define IMP __declspec(dllimport)
 #define NULL ((void*)0)
@@ -410,7 +410,7 @@ static void observeResponse(void){
  }
 }
 static void help(void){
- line("PoE2 AutoPotion v0.35-gui-preview | Windows x64 | Dual HUD");
+ line("PoE2 AutoPotion v0.36-gui-preview | Windows x64 | Dual HUD");
  line("Keyboard HUD: life 1, mana 2. Controller HUD: life X, mana Y.");
  print("Life ");num(thresholds[0]);print("%, mana ");num(thresholds[1]);line("%; auto start, auto pause/resume, no memory reading.");
  line("Borderless windowed mode; Template-free geometry and liquid-level detection.");
@@ -619,12 +619,41 @@ static int initSettings(void){if(!logWindow)return 0;
  for(int i=0;i<4;i++)if(!settingsEdit[i])return 0;if(!save||!cancel||!defaults)return 0;fillSettings();selectTab(0);return 1;
 }
 /* User-supplied PoeRedux GUI, bundled for private testing only. */
-static HWND mapStatus,mapStartup;
+static HWND mapStatus;
 static HANDLE mapProcess;static int mapConfigured;
 IMP BOOL GetExitCodeProcess(HANDLE,DWORD*);
 #include "singlefile.h"
 static int gameProcessRunning(void);
 static void launchPoE(void);
+IMP LONG RegGetValueW(HANDLE,const WCHAR*,const WCHAR*,DWORD,DWORD*,void*,DWORD*);
+IMP int MultiByteToWideChar(UINT,DWORD,const char*,int,WCHAR*,int);
+IMP DWORD GetProcessId(HANDLE);
+IMP DWORD GetWindowThreadProcessId(HWND,DWORD*);
+IMP BOOL EnumWindows(BOOL (*)(HWND,LPARAM),LPARAM);
+IMP BOOL PostMessageW(HWND,UINT,WPARAM,LPARAM);
+static WCHAR detectedIndex[1024];
+static int isFile(const WCHAR *p){DWORD a=GetFileAttributesW(p);return a!=0xffffffffUL&&!(a&16);}
+static int tryGameDir(const WCHAR *dir){static WCHAR p[1024];p[0]=0;if(!appendWide(p,1024,dir)||!appendWide(p,1024,L"\\Bundles2\\_.index.bin")||!isFile(p))return 0;detectedIndex[0]=0;return appendWide(detectedIndex,1024,p);}
+static int tryLibrary(const WCHAR *dir){static WCHAR p[1024];p[0]=0;if(!appendWide(p,1024,dir)||!appendWide(p,1024,L"\\steamapps\\common\\Path of Exile 2"))return 0;return tryGameDir(p);}
+static int readSmall(const WCHAR *p,char *b,DWORD cap){HANDLE h=CreateFileW(p,0x80000000UL,7,NULL,3,0x80,NULL);if(h==BAD_HANDLE)return 0;long long n=0;int ok=GetFileSizeEx(h,&n)&&n>0&&n<cap&&exactRead(h,b,(DWORD)n);CloseHandle(h);if(!ok)return 0;b[n]=0;return (int)n;}
+/* Valve VDF quotes and escapes: examine path values, not arbitrary text. */
+static int nextVdf(const char **cursor,char *out,int cap){const char *p=*cursor;while(*p&&*p!='"'){if(p[0]=='/'&&p[1]=='/'){while(*p&&*p!='\n')p++;}else p++;}if(!*p){*cursor=p;return 0;}p++;int n=0;while(*p&&*p!='"'){char c=*p++;if(c=='\\'&&(*p=='\\'||*p=='"'))c=*p++;if(n<cap-1)out[n++]=c;}if(*p)p++;out[n]=0;*cursor=p;return 1;}
+static int scanLibraries(const WCHAR *steam){if(tryLibrary(steam))return 1;static char vdf[262144];static WCHAR f[1024];f[0]=0;if(!appendWide(f,1024,steam)||!appendWide(f,1024,L"\\steamapps\\libraryfolders.vdf")||!readSmall(f,vdf,sizeof(vdf)))return 0;const char *p=vdf;static char token[2048];while(nextVdf(&p,token,sizeof(token))){if(token[0]=='p'&&token[1]=='a'&&token[2]=='t'&&token[3]=='h'&&!token[4]&&nextVdf(&p,token,sizeof(token))){static WCHAR lib[1024];if(MultiByteToWideChar(65001,8,token,-1,lib,1024)>0&&tryLibrary(lib))return 1;}}return 0;}
+static int detectIndex(void){detectedIndex[0]=0;WCHAR root[1024];DWORD n=sizeof(root);HANDLE hkcu=(HANDLE)(U64)0xffffffff80000001ULL,hklm=(HANDLE)(U64)0xffffffff80000002ULL;
+ if(!RegGetValueW(hkcu,L"Software\\Valve\\Steam",L"SteamPath",2,NULL,root,&n)&&scanLibraries(root))return 1;
+ n=sizeof(root);if(!RegGetValueW(hklm,L"SOFTWARE\\WOW6432Node\\Valve\\Steam",L"InstallPath",2,NULL,root,&n)&&scanLibraries(root))return 1;
+ const WCHAR *steamRoots[]={L"C:\\Program Files (x86)\\Steam",L"C:\\Program Files\\Steam",L"C:\\Steam",L"D:\\Steam",L"C:\\SteamLibrary",L"D:\\SteamLibrary",L"C:\\Games\\Steam",L"D:\\Games\\Steam",L"C:\\Games",L"D:\\Games",L"C:",L"D:"};
+ for(unsigned i=0;i<sizeof(steamRoots)/sizeof(*steamRoots);i++)if(scanLibraries(steamRoots[i]))return 1;
+ const WCHAR *gameDirs[]={L"D:\\Games\\Path of Exile 2",L"C:\\Games\\Path of Exile 2",L"D:\\Path of Exile 2",L"C:\\Path of Exile 2"};for(unsigned i=0;i<sizeof(gameDirs)/sizeof(*gameDirs);i++)if(tryGameDir(gameDirs[i]))return 1;return 0;
+}
+static void updateDetectedPath(void){int found=detectIndex();if(mapPathLabel)SendMessageW(mapPathLabel,0xC,0,(LPARAM)(found?detectedIndex:L"Not found. Use Browse in PoeRedux."));line(found?"PoE2 index detected (read-only check).":"PoE2 index not detected in Steam libraries or common C:/D: paths.");}
+static int editorSettingsExist(void){WCHAR p[1024];DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",p,1024);return n&&n<1024&&appendWide(p,1024,L"\\PoeRedux\\settings.json")&&isFile(p);}
+static int markMapSeen(void){return launchIni[0]&&WritePrivateProfileStringW(L"MapGui36",L"FirstOpenHandled",L"1",launchIni);}
+static BOOL closeMapWindow(HWND w,LPARAM target){DWORD pid=0;GetWindowThreadProcessId(w,&pid);if(pid==(DWORD)target)PostMessageW(w,0x10,0,0);return 1;}
+static void closeOwnedMap(void){if(!mapProcess)return;DWORD pid=GetProcessId(mapProcess);if(pid&&WaitForSingleObject(mapProcess,0)==258){EnumWindows(closeMapWindow,(LPARAM)pid);line("Requested close of owned PoeRedux GUI.");}
+ if(WaitForSingleObject(mapProcess,8000)==0){CloseHandle(mapProcess);mapProcess=NULL;cleanMapPayload();return;}
+ line("PoeRedux did not close; not force terminating a potential game-file write.");MessageBoxW(NULL,L"AutoPotion is exiting. PoeRedux did not close automatically. Close it manually after any file operation finishes.",L"AutoPotion - editor shutdown",0x30);CloseHandle(mapProcess);mapProcess=NULL;
+}
 static HWND mapControl(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,int w,int h,int id){
  /* WS_CHILD is mandatory: otherwise the parent and control ID are treated as owner/menu. */
  HWND c=CreateWindowExW(0,cls,text,(style|0x40000000UL)&~0x10000000UL,x,y+38,w,h,logWindow,(HANDLE)(U64)id,GetModuleHandleW(NULL),NULL);
@@ -635,15 +664,20 @@ static HWND mapControl(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int 
 static void mapSay(const WCHAR *s){if(mapStatus)SendMessageW(mapStatus,0xC,0,(LPARAM)s);}
 static int initMap(void){if(!logWindow)return 0;
  WCHAR val[16];mapConfigured=1;
- if(launchIni[0]&&GetPrivateProfileStringW(L"MapGui34",L"BeforeLaunch",L"1",val,16,launchIni))mapConfigured=val[0]=='1'&&val[1]==0;
+ if(launchIni[0]&&GetPrivateProfileStringW(L"MapGui36",L"FirstOpenHandled",L"0",val,16,launchIni)&&val[0]=='1')mapConfigured=0;
+ if(editorSettingsExist())mapConfigured=0;
+ if(launchIni[0]&&GetPrivateProfileStringW(L"MapGui34",L"BeforeLaunch",L"1",val,16,launchIni)&&val[0]=='0')mapConfigured=0;
+ if(!mapConfigured)markMapSeen();
  HWND heading=mapControl(L"STATIC",L"Bundled PoeRedux 1.2.3 (GUI preview)",0,18,8,620,22,0);
- HWND description=mapControl(L"STATIC",L"Use the PoeRedux window to configure and apply visual patches. AutoPotion does not apply them automatically.",0,18,38,620,48,0);
- mapStartup=mapControl(L"BUTTON",L"Open PoeRedux before Steam launch",0x10003,18,96,400,27,301);
- if(mapStartup)SendMessageA(mapStartup,0xF1,mapConfigured,0);
- HWND open=mapControl(L"BUTTON",L"Open PoeRedux...",0x10000,18,140,180,30,302);
- HWND play=mapControl(L"BUTTON",L"Launch Steam game",0x10000,208,140,180,30,303);
- mapStatus=mapControl(L"STATIC",L"Close the game first. Do not stack patches over Assistant edits. Use a clean test install; account and file risks apply.",0,18,190,620,80,0);
- return heading&&description&&mapStartup&&open&&play&&mapStatus;
+ HWND description=mapControl(L"STATIC",L"Opens once on first setup, then only when requested. Configure patches manually in PoeRedux.",0,18,35,620,42,0);
+ mapControl(L"STATIC",L"Detected PoE2 Steam index (read-only)",0,18,82,620,20,0);
+ mapPathLabel=mapControl(L"EDIT",L"Searching...",0x00810880,18,105,620,25,0);
+ HWND copy=mapControl(L"BUTTON",L"Copy path",0x10000,18,138,130,28,304);
+ HWND scan=mapControl(L"BUTTON",L"Rescan",0x10000,158,138,110,28,305);
+ HWND open=mapControl(L"BUTTON",L"Open PoeRedux...",0x10000,18,182,180,30,302);
+ HWND play=mapControl(L"BUTTON",L"Launch Steam game",0x10000,208,182,180,30,303);
+ mapStatus=mapControl(L"STATIC",L"Paste detected path into PoeRedux Browse if needed. Close the game before opening the editor. Account and file risks apply.",0,18,228,620,68,0);
+ updateDetectedPath();return heading&&description&&mapPathLabel&&copy&&scan&&open&&play&&mapStatus;
 }
 static int openMapGui(void){
  if(mapProcess){mapSay(L"PoeRedux is already open.");return 0;}
@@ -652,15 +686,16 @@ static int openMapGui(void){
  if(!extractMapPayload(exe)){line("Bundled PoeRedux missing or extraction failed.");mapSay(L"PoeRedux extraction failed; see logs.");return 0;}
  cmd[0]=0;if(!appendWide(cmd,1200,L"\"")||!appendWide(cmd,1200,exe)||!appendWide(cmd,1200,L"\"")){cleanMapPayload();return 0;}
  STARTINFO si={0};si.cb=sizeof(si);PROCINFO pi={0};if(!CreateProcessW(exe,cmd,NULL,NULL,0,0,NULL,mapRuntimeDir,&si,&pi)){cleanMapPayload();line("PoeRedux failed to start.");mapSay(L"PoeRedux failed to start.");return 0;}
- mapProcess=pi.process;CloseHandle(pi.thread);mapSay(L"PoeRedux is open. Apply or restore manually there, then close its window.");line("Bundled PoeRedux GUI opened; patch results are not verified by AutoPotion.");return 1;
+ mapProcess=pi.process;CloseHandle(pi.thread);markMapSeen();mapConfigured=0;mapSay(L"PoeRedux is open. Apply or restore manually there, then close its window.");line("Bundled PoeRedux GUI opened; patch results are not verified by AutoPotion.");return 1;
 }
 static int mapCommand(int id){if(!mapReady)return 0;
- if(id==301){int checked=SendMessageA(mapStartup,0xF0,0,0)==1;if(launchIni[0]&&WritePrivateProfileStringW(L"MapGui34",L"BeforeLaunch",checked?L"1":L"0",launchIni)){mapConfigured=checked;mapSay(L"Startup preference saved.");}else{SendMessageA(mapStartup,0xF1,mapConfigured,0);mapSay(L"Could not save startup preference.");}return 1;}
+ if(id==304){if(detectedIndex[0]){SendMessageW(mapPathLabel,0xB1,0,-1);SendMessageW(mapPathLabel,0x301,0,0);mapSay(L"Path copied. Paste into the PoeRedux Browse file dialog.");}else mapSay(L"No index detected. Rescan or browse manually.");return 1;}
+ if(id==305){updateDetectedPath();mapSay(detectedIndex[0]?L"Index found. Copy the path if PoeRedux needs it.":L"Index not found. Browse manually.");return 1;}
  if(id==302){openMapGui();return 1;}
  if(id==303){if(mapProcess||gameProcessRunning()!=0){mapSay(L"Close PoeRedux and any running game first.");return 1;}launchPoE();return 1;}
  return 0;
 }
-static int mapBeforeLaunch(void){if(!mapReady||!mapConfigured)return 0;return openMapGui()?1:-1;}
+static int mapBeforeLaunch(void){if(!mapReady||!mapConfigured)return 0;mapConfigured=0;if(!markMapSeen()){line("Could not persist first-open flag; skipping automatic editor launch.");return 0;}return openMapGui()?1:-1;}
 /* Avoid launching a second client, including clients still loading. Conservative for PoE1. */
 static int gameProcessRunning(void){HANDLE h=CreateToolhelp32Snapshot(2,0);if(h==BAD_HANDLE)return -1;PROCESS_ENTRY e;e.size=sizeof(e);if(!Process32FirstW(h,&e)){CloseHandle(h);return -1;}int found=0;do{if(wprefix(e.exe,L"PathOfExile")){found=1;break;}}while(Process32NextW(h,&e));DWORD err=found?0:GetLastError();CloseHandle(h);return found?1:err==18?0:-1;}
 /* Observe the game before arming shutdown. A missing or failed snapshot alone
@@ -679,15 +714,15 @@ static void launchPoE(void){int exists=gameProcessRunning();if(exists){line(exis
  U64 result=(U64)ShellExecuteW(NULL,L"open",launchTarget,NULL,dir,1);if(result<=32){stamp();print("Game launch failed; ShellExecute code ");num((int)result);line(". Launch manually or delete the saved launcher INI to reselect.");MessageBoxW(NULL,L"Could not open the selected PoE2 launcher. Open PoE2 manually, or delete %LOCALAPPDATA%\\PoE2-AutoPotion.ini to choose again next time.",L"AutoPotion - launch failed",0x00040030);return;}if(launchIni[0]&&!WritePrivateProfileStringW(L"Launcher",L"Target",launchTarget,launchIni))line("Could not save launcher preference; selection may be requested next time.");stamp();line(steam?"PoE2 Steam launch requested.":"PoE2 standalone launch requested.");}
 
 void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NULL,0,L"Local\\PoE2AutoPotion28");if(!singleton||GetLastError()==183)ExitProcess(0);SetProcessDPIAware();boot=GetTickCount64();if(!initOverlay())ExitProcess(1);initLogs();int wasActive=0,running=0;U64 lastSample=0;int previousFrames=-1,lastStableMode=0;initLaunchIni();loadSettings();settingsReady=initSettings();mapReady=initMap();if(!settingsReady)line("Settings controls unavailable; logs remain available.");if(!mapReady)line("Map Tools unavailable; logs remain available.");calibrationLast=boot;help();int launchPending=1;line("Keyboard input ready independently of controller. Controller helper starts on demand when controller HUD is detected.");while(1){
- pumpOverlay();refreshLogs(0); HWND fg=GetForegroundWindow();int active=gameWindow(fg);int quit=edge(0,0x7A),show=edge(1,0x79);if(quit&&!mapProcess)break;if(show){toggleLogs();fg=GetForegroundWindow();active=gameWindow(fg);}if(!active)hideOverlay();
- if(!launchPending&&!mapProcess&&gameClosed(active))break;
+ pumpOverlay();refreshLogs(0); HWND fg=GetForegroundWindow();int active=gameWindow(fg);int quit=edge(0,0x7A),show=edge(1,0x79);if(quit)break;if(show){toggleLogs();fg=GetForegroundWindow();active=gameWindow(fg);}if(!active)hideOverlay();
+ if(gameClosed(active))break;
  if(active&&(fg!=game||!sameGeometry()||!mem)){resetVerify();invalidate();clearCalibration();game=fg;if(geometry(game,&area,&origin)&&setupCapture()){stamp();print("Game capture: ");num(area.right);print(" x ");num(area.bottom);line(" client pixels.");}else{line("Capture unavailable; retrying.");Sleep(250);}}
  if(!active&&wasActive){cancelPending();clearSamples();candidate=consecutive=0;line("AUTO PAUSED: game not focused.");}
  if(active&&!wasActive){clearSamples();candidate=consecutive=0;line("Game focused; verifying HUD.");}
  wasActive=active;
  if(helperProcess)pollHelper();
  if(mapProcess&&WaitForSingleObject(mapProcess,0)!=258){DWORD code=1;GetExitCodeProcess(mapProcess,&code);CloseHandle(mapProcess);mapProcess=NULL;cleanMapPayload();mapSay(L"PoeRedux closed. Changes are not verified. You can launch Steam now.");line("PoeRedux GUI closed; no patch success claim.");if(launchPending==2){launchPending=0;if(code==0&&gameProcessRunning()==0&&MessageBoxW(logWindow,L"PoeRedux has closed. Start Path of Exile 2 now?",L"AutoPotion - Steam launch",0x00040024)==6)launchPoE();else openPanel(2);}}
- if(launchPending==1){int existing=gameProcessRunning();if(existing!=0){launchPending=0;line(existing>0?"Game already running; skipping auto launch.":"Process check unavailable; automatic launch skipped.");}else{int m=mapBeforeLaunch();launchPending=m==1?2:0;if(m==0)launchPoE();else if(m<0){line("Map editor could not open; automatic launch skipped.");openPanel(2);}}}
+ if(launchPending==1){int existing=gameProcessRunning();if(existing!=0){launchPending=0;if(existing>0){markMapSeen();mapConfigured=0;}line(existing>0?"Game already running; skipping auto launch.":"Process check unavailable; automatic launch skipped.");}else{int m=mapBeforeLaunch();launchPending=m==1?2:0;if(m==0)launchPoE();else if(m<0){line("Map editor could not open; automatic launch skipped.");openPanel(2);}}}
  int canRun=0;
  if(active&&mem&&sameGeometry()&&capture()&&GetForegroundWindow()==game){
   int sc=100,detected=identify(&sc);if(detected&&detected==candidate&&ab(sc-hudScale)<=2&&layoutScore(detected,hudScale)>=60)sc=hudScale;if(!detected){calTrial=0;cancelPending();if(mode||running)line("HUD not recognized; input paused.");invalidate();frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;}
@@ -711,4 +746,4 @@ void mainCRTStartup(void){if(bridgeArg())return;HANDLE singleton=CreateMutexW(NU
   if(GetTickCount64()-lastSample>=1500){lastSample=GetTickCount64();stamp();print("HUD edge confidence KBM/controller: ");num(hudScores[0]);print("/");num(hudScores[1]);print("; scale ");num(sc);print("%; life ");if(orbPct[0]<0)print("?");else num(orbPct[0]);print("%; mana ");if(orbPct[1]<0)print("?");else num(orbPct[1]);print("%; ");num(thresholds[0]);print("% life / ");num(thresholds[1]);print("% mana row colour count (of 13) ");num(orbBand[0]);print("/");num(orbBand[1]);print("; rim confidence L/M ");num(orbScores[0]);print("/");num(orbScores[1]);print("; output ");line(mode==2?(nativeMode?"merged XInput passthrough":"bridge unavailable"):mode==1?"keyboard":"waiting");if(mode==2&&ipc&&helperProcess){stamp();print("Bridge route source slot ");num(LOAD(ipc->source)+1);print(" -> virtual slot ");num(LOAD(ipc->target)+1);print("; ready ");num(LOAD(ipc->ready));print("; fault ");num(LOAD(ipc->fault));print("; last command/result ");num(LOAD(ipc->command));print("/");num(LOAD(ipc->result));U64 beat=LOAD(ipc->heartbeat),now=GetTickCount64();print("; helper heartbeat age ms ");num(beat&&now>=beat?(int)(now-beat):0);line("");}if(mode==2){stamp();print("Controller verification: life ");print(verifyLabel(0));print("; mana ");line(verifyLabel(1));}}
  }else{calTrial=0;cancelPending();clearSamples();candidate=consecutive=0;frameOK[0]=frameOK[1]=0;orbPct[0]=orbPct[1]=-1;if(active&&GetTickCount64()-lastSample>=1500){lastSample=GetTickCount64();stamp();line("Game active but screen capture unavailable.");}}
  running=canRun;updateOverlay(active,running);Sleep(100);
- }hideOverlay();if(logWindow)DestroyWindow(logWindow);DestroyWindow(overlay);closeHelper();CloseHandle(singleton);releaseCapture();ExitProcess(0);}
+ }hideOverlay();closeOwnedMap();if(logWindow)DestroyWindow(logWindow);DestroyWindow(overlay);closeHelper();CloseHandle(singleton);releaseCapture();ExitProcess(0);}

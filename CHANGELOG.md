@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.36-gui-preview (private test build)
+
+- Detect Steam index via registered Steam roots, libraryfolders.vdf and common C:/D: paths, including D:\Games. Show and copy the validated path; no third-party settings writes.
+- Open PoeRedux automatically only during first setup; preserve the flag across launches and respect existing settings/previous opt-out.
+- Remove the editor-open condition that blocked game-exit shutdown. F11 also works with the editor open. Request normal closure of the owned editor process and clean its temporary files after exit. Avoid force-killing an editor that may be writing files.
+- Native Windows runtime testing remains pending.
+
 ## v0.35-gui-preview (private test build)
 
 - Corrected missing WS_CHILD style on all Map Tools controls, which could prevent tab initialization.
