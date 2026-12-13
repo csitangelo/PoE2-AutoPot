@@ -1,6 +1,6 @@
 # PoE2 AutoPotion
 
-**Current source release: v0.31**
+**Experimental development snapshot: v0.34-gui-preview (private test build)**
 
 A native Windows utility for Path of Exile 2 that monitors visible life and mana orbs and sends configurable flask inputs. It supports keyboard/mouse and Xbox-compatible controllers, with a compact transparent status overlay, a unified control panel with settings and diagnostic logs.
 
@@ -15,7 +15,7 @@ A native Windows utility for Path of Exile 2 that monitors visible life and mana
 - Automatic game launch, foreground-only potion monitoring, and shutdown after the game closes.
 - F10 toggles one control panel with Logs, Settings and Map Tools tabs; the last selected tab is retained during the session.
 - Automatic keyboard/controller selection; no manual fallback or pause hotkeys.
-- Optional launcher for a user-installed external visual editor; no automatic map reveal or zoom patch.
+- Bundled PoeRedux 1.2.3 graphical editor accessible from F10 Map Tools; manual patch application in its own window.
 - Automatic alignment refinement after five successful Windows-side flask submissions, at most once every 60 seconds.
 
 ## Technology stack
@@ -30,7 +30,7 @@ A native Windows utility for Path of Exile 2 that monitors visible life and mana
 | Controller bridge | Separate helper process, shared memory, atomic state, physical report forwarding |
 | UI | Win32 windows, GDI drawing, layered colour-key transparency |
 | Configuration | INI file in LOCALAPPDATA |
-| Launcher | ShellExecute, Steam URI or selected standalone executable |
+| Launcher | ShellExecute, Steam URI |
 | Build | LLVM Clang, Windows SDK and x64 C++ build tools |
 
 ## How it works
@@ -74,7 +74,7 @@ Zero cooldown does not disable recovery-based rearming: the flask must recover a
 - For controller mode only: an XInput-compatible controller and the installed [ViGEmBus driver](https://github.com/nefarius/ViGEmBus). ViGEmBus is retired and may have compatibility limitations.
 - A locally built `PoE2-AutoPotion.exe` (see [build notes](docs/BUILD.md)). The native x64 ViGEmClient library must be supplied at build time. It is embedded and temporarily extracted by the helper at runtime. Visual C++ runtime requirements depend on the selected DLL.
 
-Launch the EXE and select Steam or the standalone game on first use. Settings are saved in `%LOCALAPPDATA%\PoE2-AutoPotion.ini`. The app recognises the HUD automatically when PoE2 is foreground. The controller helper starts after the controller HUD is recognised. If both physical and virtual devices are visible, the game may need to be assigned the virtual controller. ViGEmBus alone does not hide physical devices; this source does not install or configure HidHide. If duplicate inputs occur or controller routing fails, stop the utility and restore normal controller settings.
+Launch the EXE. On first launch, the private GUI preview opens PoeRedux before starting the Steam game. Disable the pre-launch editor option in F10 if desired. Settings are saved in `%LOCALAPPDATA%\PoE2-AutoPotion.ini`. The app recognises the HUD automatically when PoE2 is foreground. The controller helper starts after the controller HUD is recognised. If both physical and virtual devices are visible, the game may need to be assigned the virtual controller. ViGEmBus alone does not hide physical devices; this source does not install or configure HidHide. If duplicate inputs occur or controller routing fails, stop the utility and restore normal controller settings.
 
 ## Hotkeys
 
@@ -87,18 +87,13 @@ Verification, calibration and keyboard/controller selection are automatic. F5 th
 
 ## Map Tools (optional)
 
-Open F10 and select Map Tools. Choose an existing trusted external editor executable once; the path is remembered in the local INI. Open editor launches that executable with its own folder as the working directory. AutoPotion does not download, bundle, patch or modify game files through this tab. Automatic map reveal and 1.3x zoom remain unimplemented. External editors may modify game files and violate game terms; verify their provenance and permissions separately.
+The private v0.34 GUI preview embeds the user-supplied `PoeRedux-v1.2.3-win-x64.exe` unchanged. On first startup, if the game is closed, it opens the bundled editor. Its own GUI provides patch settings and Apply/Restore. Close the editor before confirming Steam launch. F10 > Map Tools can disable automatic editor opening, open the editor when the game is closed, or launch Steam. This is a single-file launcher, not direct F10 patch integration. No automated patch commands or game asset writes are implemented in the native frontend. Do not layer patches over existing Assistant modifications. Use Steam verification to restore the original installation if needed. Runtime behavior and compatibility have not been tested. Do not publish the private EXE until all embedded dependency redistribution rights are verified.
 
 ## Repository layout and release status
 
-```text
-src/PoE2-AutoPotion.c    Native source snapshot, v0.31
-prepare-client.py       Generate local embedded ViGEmClient include
-docs/BUILD.md           Windows build instructions
-docs/ARCHITECTURE.md    Design notes and limitations
-THIRD_PARTY.md          Dependency provenance and distribution notes
-```
+- `src/PoE2-AutoPotion.c`, `src/singlefile.h`: native GUI preview and payload extraction.
+- `pack-gui.py`: package the exact supplied PoeRedux binary; binary not included in the source ZIP.
+- `prepare-client.py`: prepare local ViGEmClient include.
+- `CHANGELOG.md`, `docs/BUILD.md`, `docs/ARCHITECTURE.md`, `THIRD_PARTY.md`: documentation.
 
-This repository package contains the v0.31 source (based on the v0.28 public baseline), with the embedded third-party byte array replaced by a generated include. It does **not** contain the original v0.29 executable, its unavailable matching source, or the external GGPX editor and decompression DLL embedded in that private build. The v0.29 build opened an external visual editor manually; automatic minimap reveal and 1.3x zoom were not completed or validated. These are not features of this public source snapshot.
-
-The v0.31 executable was cross-compiled and linked as a Windows x64 GUI binary with the existing embedded client. The unchanged calibration gate tests passed (nine assertions). The new controls and external editor launch have not been tested on Windows. This source package omits the embedded client and the executable; supply a trusted DLL to rebuild. Windows UI, live game behaviour and the quality of calibration refinements have not been runtime-tested. See [third-party notes](THIRD_PARTY.md) before distribution.
+The native frontend cross-compiled and linked; the embedded payload matches the supplied binary byte-for-byte. Windows runtime and game tests remain pending. This branch removes the previous unbuilt adapter and CI workflow; earlier snapshots retain that development path.

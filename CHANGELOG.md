@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.34-gui-preview (private test build)
+
+- Bundled the supplied PoeRedux 1.2.3 GUI unchanged in one AutoPotion EXE.
+- Replaced nonfunctional F10 patch toggles with explicit editor launch and Steam launch controls.
+- Added persistent optional pre-launch editor preference (enabled initially) and explicit Steam launch confirmation after editor exit.
+- Removed inactive source adapter and its CI workflow from this branch; direct F10 patching remains unimplemented.
+- Cross-compiled and linked the native frontend; verified the extracted payload matches the supplied input. Windows and game testing remain pending. Redistribution rights not verified.
+
+## v0.33-singlefile-preview (unreleased)
+
+- Added single-file release packaging and automatic extraction of the existing PoeRedux backend into a fresh temporary directory.
+- Retained original frontend executable path for controller helper and HidHide configuration.
+- Added cleanup on backend completion and extraction/launch failure. Missing or failed embedded backend blocks automatic game launch if Map Tools is enabled.
+- Native Windows x64 frontend compiled and linked. Mock package structure tested; compiled real backend unavailable here. No functional release or live Windows/game test.
+
+## v0.32-preview (unreleased)
+
+- Added experimental Steam index selection and pre-launch backend invocation in F10 Map Tools.
+- Added saved minimap reveal, camera zoom and optional Delirium fog preferences.
+- Added a source-level PoeRedux backend adapter, isolated backup location, index-hash journal and guard against existing Assistant edits.
+- Blocks automatic game launch if the configured backend fails or is missing.
+- Native source object compiled; backend build and live game compatibility are unverified. No EXE release.
+
 ## v0.31
 - F10 is now the only control-panel shortcut; toggles the window on any tab and reopens the last selected tab.
 - Removed F7 keyboard fallback, F8 manual pause and F9 direct settings shortcut.
@@ -23,3 +46,8 @@
 
 ## v0.29 (private, not in public source)
 - Experimental external visual-editor integration; automatic minimap/zoom changes not completed. Excluded from v0.30.
+
+### v0.32-preview CI build option (unreleased)
+- Added manually triggered Windows GitHub Actions compilation of the existing pinned PoeRedux backend.
+- Retained existing native frontend; no new executable, game patch, or runtime verification in this update.
+- Documented the relationship between public PoeSmoother forks and PoeRedux.

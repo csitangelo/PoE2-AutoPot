@@ -19,5 +19,6 @@ The same executable can launch as a separate helper with shared-memory state. Th
 - Observed resource recovery is not proof of flask consumption; regeneration, game state, charges, or damage may affect the result.
 - The game may reject synthetic inputs, select the wrong controller, or detect duplicates. Windows readback does not resolve that ambiguity.
 - The code matches game executable prefixes for lifecycle checks; another PoE process may delay automatic exit.
-- This source does not implement minimap reveal, zoom changes, Delirium fog removal, or automated game-file modification. Map Tools only launches a user-selected external executable using ShellExecuteW, with the executable folder as the working directory. Its path is saved in the MapTools INI section. No editor or decompression library is bundled.
-- Runtime operation of the packaged source snapshot has not been verified on Windows. Automated gameplay carries an account sanction risk.
+- The GUI preview stores the optional startup editor preference in MapGui34, ignoring old MapTools32 settings. It extracts the supplied unchanged PoeRedux executable to a temporary directory and opens its GUI only if no game process is detected. It does not invoke patch commands or claim success on editor exit. Steam launch requires confirmation after the startup editor closes. Runtime operation has not been verified.
+
+The packer writes a ZIP payload followed by an `APMAP001` footer and 64-bit little-endian ZIP length. The frontend validates bounds and extracts via Windows system tar. Temporary files are cleaned after editor exit, best effort. A crash may leave files. The main executable path and controller architecture remain unchanged.

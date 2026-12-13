@@ -1,7 +1,5 @@
-# Third-party components and publication notes
+# Third-party components
 
-- [ViGEmClient](https://github.com/nefarius/ViGEmClient) and [ViGEmBus](https://github.com/nefarius/ViGEmBus): external controller dependencies. Obtain the native x64 client from trusted upstream sources and review the applicable license before redistributing any build. The earlier private executable embedded a DLL extracted from a supplied POE Assistant archive; that DLL is not redistributed here.
-- [POE Assistant](https://github.com/KintaroEB/POE-2-Assistance): reference consulted during controller development. Its executable, DLLs, AutoHotkey scripts, archive and paid patch data are not included.
-- GGPX Editor and `oo2core.dll`: present in the private v0.29 binary, excluded because their redistribution rights and corresponding source have not been verified. v0.31 Map Tools launches a user-selected external editor only; neither of those binaries is shipped.
-
-No project-wide license has been selected. Do not interpret this source package as an assertion of permission to redistribute third-party code or binaries. Choose a project license only after reviewing ownership and dependency obligations. No game assets, user screenshots or private logs are included.
+- ViGEmClient and ViGEmBus: obtain from trusted upstream sources and review licence obligations. The private test build uses the earlier locally extracted native x64 client; redistribution rights have not been verified.
+- PoeRedux: https://github.com/Gineticus/PoeRedux. The private v0.34 GUI preview embeds the user-supplied PoeRedux-v1.2.3-win-x64.exe unchanged. SHA-256: `323f7f76d226f27b255f5ff12e8c7651abe0cb4772656fc447c0ba0243f803a4`. Its .NET bundle manifest includes PoeRedux.Core.dll and oo2core.dll. The upstream project licence does not by itself establish redistribution permission for all bundled components. The exact input's origin and licence notices remain unverified. Do not publish the private EXE until these are verified and notices supplied. The source ZIP excludes this binary, native client DLL, Assistant archive, authentication data and game files.
+- No project-wide licence selected.
