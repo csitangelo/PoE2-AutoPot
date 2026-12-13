@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.31
+- F10 is now the only control-panel shortcut; toggles the window on any tab and reopens the last selected tab.
+- Removed F7 keyboard fallback, F8 manual pause and F9 direct settings shortcut.
+- Retained automatic input mode selection, foreground gating and bounded calibration. Controller mode fails closed if the bridge is not ready.
+- Added Map Tools tab to launch a separately installed editor using a saved local path. No third-party editor bundled; automatic reveal and 1.3x zoom remain unimplemented.
+- Windows x64 cross-compilation and linking succeeded. Nine existing calibration assertions passed; live Windows/game UI and editor launch not tested.
+
 ## v0.30
 - Removed the F6 manual recalibration hotkey.
 - Added bounded automatic alignment checks after five Windows-accepted flask submissions, no more than once per minute, with three-frame validation and high-resource gating.
