@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.35-gui-preview (private test build)
+
+- Corrected missing WS_CHILD style on all Map Tools controls, which could prevent tab initialization.
+- Added Windows error-code logging for failed Map Tools control creation and a visible warning on tab selection.
+- Preserved the existing bundled PoeRedux GUI and private single-file distribution; direct F10 patching remains unimplemented.
+- Windows runtime verification is pending.
+
 ## v0.34-gui-preview (private test build)
 
 - Bundled the supplied PoeRedux 1.2.3 GUI unchanged in one AutoPotion EXE.

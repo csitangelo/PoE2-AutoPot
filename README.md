@@ -1,6 +1,6 @@
 # PoE2 AutoPotion
 
-**Experimental development snapshot: v0.34-gui-preview (private test build)**
+**Experimental development snapshot: v0.35-gui-preview (private test build)**
 
 A native Windows utility for Path of Exile 2 that monitors visible life and mana orbs and sends configurable flask inputs. It supports keyboard/mouse and Xbox-compatible controllers, with a compact transparent status overlay, a unified control panel with settings and diagnostic logs.
 
@@ -87,7 +87,9 @@ Verification, calibration and keyboard/controller selection are automatic. F5 th
 
 ## Map Tools (optional)
 
-The private v0.34 GUI preview embeds the user-supplied `PoeRedux-v1.2.3-win-x64.exe` unchanged. On first startup, if the game is closed, it opens the bundled editor. Its own GUI provides patch settings and Apply/Restore. Close the editor before confirming Steam launch. F10 > Map Tools can disable automatic editor opening, open the editor when the game is closed, or launch Steam. This is a single-file launcher, not direct F10 patch integration. No automated patch commands or game asset writes are implemented in the native frontend. Do not layer patches over existing Assistant modifications. Use Steam verification to restore the original installation if needed. Runtime behavior and compatibility have not been tested. Do not publish the private EXE until all embedded dependency redistribution rights are verified.
+Version 0.35 fixes missing child-window styles that prevented Map Tools controls from initializing. A failed initialization now reports a Win32 error in Logs and shows a warning when the tab is selected.
+
+The private v0.35 GUI preview embeds the user-supplied `PoeRedux-v1.2.3-win-x64.exe` unchanged. On first startup, if the game is closed, it opens the bundled editor. Its own GUI provides patch settings and Apply/Restore. Close the editor before confirming Steam launch. F10 > Map Tools can disable automatic editor opening, open the editor when the game is closed, or launch Steam. This is a single-file launcher, not direct F10 patch integration. No automated patch commands or game asset writes are implemented in the native frontend. Do not layer patches over existing Assistant modifications. Use Steam verification to restore the original installation if needed. Runtime behavior and compatibility have not been tested. Do not publish the private EXE until all embedded dependency redistribution rights are verified.
 
 ## Repository layout and release status
 

@@ -1,4 +1,4 @@
-/* PoE2 AutoPotion 0.34-gui-preview. Native Windows x64; screen color detection only. */
+/* PoE2 AutoPotion 0.35-gui-preview. Native Windows x64; screen color detection only. */
 typedef unsigned char BYTE; typedef void *HMODULE; typedef unsigned long DWORD; typedef unsigned long long U64; typedef unsigned short WORD; typedef int BOOL; typedef void *HANDLE; typedef void *HWND; typedef void *HDC; typedef unsigned int UINT; typedef long LONG; typedef unsigned short WCHAR;
 #define IMP __declspec(dllimport)
 #define NULL ((void*)0)
@@ -410,7 +410,7 @@ static void observeResponse(void){
  }
 }
 static void help(void){
- line("PoE2 AutoPotion v0.34-gui-preview | Windows x64 | Dual HUD");
+ line("PoE2 AutoPotion v0.35-gui-preview | Windows x64 | Dual HUD");
  line("Keyboard HUD: life 1, mana 2. Controller HUD: life X, mana Y.");
  print("Life ");num(thresholds[0]);print("%, mana ");num(thresholds[1]);line("%; auto start, auto pause/resume, no memory reading.");
  line("Borderless windowed mode; Template-free geometry and liquid-level detection.");
@@ -434,6 +434,7 @@ IMP WORD RegisterClassW(const WCLASS*);
 IMP HWND CreateWindowExW(DWORD,const WCHAR*,const WCHAR*,DWORD,int,int,int,int,HWND,HANDLE,HINSTANCE,void*);
 IMP LRESULT DefWindowProcW(HWND,UINT,WPARAM,LPARAM);
 IMP BOOL SetForegroundWindow(HWND); IMP BOOL IsWindow(HWND);
+IMP int MessageBoxW(HWND,const WCHAR*,const WCHAR*,UINT);
 IMP BOOL DestroyWindow(HWND); IMP BOOL ShowWindow(HWND,int); IMP BOOL SetWindowPos(HWND,HWND,int,int,int,int,UINT);
 IMP BOOL SetLayeredWindowAttributes(HWND,DWORD,BYTE,DWORD); IMP BOOL SetWindowDisplayAffinity(HWND,DWORD);
 IMP BOOL PeekMessageW(MESSAGE*,HWND,UINT,UINT,UINT); IMP BOOL TranslateMessage(const MESSAGE*); IMP LRESULT DispatchMessageW(const MESSAGE*);
@@ -461,7 +462,7 @@ static LRESULT logProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
  if(m==0x10){hideLogs();return 0;}
  if(m==5){layoutLogs(w);return 0;}
  if(m==0x24){POINT *p=(POINT*)lp;p[3].x=480;p[3].y=430;return 0;}
- if(m==0x111&&((wp>>16)&0xffff)==0){int id=(int)(wp&0xffff);if(id>=102&&id<=104){selectTab(id-102);return 0;}if(id>=201&&id<=203&&settingsCommand(id))return 0;if(id>=301&&id<=304&&mapCommand(id))return 0;}
+ if(m==0x111&&((wp>>16)&0xffff)==0){int id=(int)(wp&0xffff);if(id>=102&&id<=104){if(id==104&&!mapReady){MessageBoxW(w,L"Map Tools could not initialize. Check Logs for the Windows error code.",L"AutoPotion - Map Tools",0x30);return 0;}selectTab(id-102);return 0;}if(id>=201&&id<=203&&settingsCommand(id))return 0;if(id>=301&&id<=304&&mapCommand(id))return 0;}
  if(m==0x111&&logScrollCheck&&(HWND)lp==logScrollCheck&&((wp>>16)&0xffff)==0){autoScroll=SendMessageA(logScrollCheck,0xF0,0,0)==1;if(autoScroll){refreshLogs(1);scrollToEnd();}return 0;}
  return DefWindowProcW(w,m,wp,lp);
 }
@@ -624,19 +625,25 @@ IMP BOOL GetExitCodeProcess(HANDLE,DWORD*);
 #include "singlefile.h"
 static int gameProcessRunning(void);
 static void launchPoE(void);
-static HWND mapControl(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,int w,int h,int id){HWND c=CreateWindowExW(0,cls,text,style&~0x10000000UL,x,y+38,w,h,logWindow,(HANDLE)(U64)id,GetModuleHandleW(NULL),NULL);if(c){SendMessageA(c,0x30,(WPARAM)GetStockObject(17),1);mapWidgets[mapCount++]=c;}return c;}
+static HWND mapControl(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,int w,int h,int id){
+ /* WS_CHILD is mandatory: otherwise the parent and control ID are treated as owner/menu. */
+ HWND c=CreateWindowExW(0,cls,text,(style|0x40000000UL)&~0x10000000UL,x,y+38,w,h,logWindow,(HANDLE)(U64)id,GetModuleHandleW(NULL),NULL);
+ if(c){SendMessageA(c,0x30,(WPARAM)GetStockObject(17),1);mapWidgets[mapCount++]=c;}
+ else{DWORD error=GetLastError();stamp();print("Map Tools control creation failed: ID ");num(id);print("; Win32 error ");num((int)error);line(".");}
+ return c;
+}
 static void mapSay(const WCHAR *s){if(mapStatus)SendMessageW(mapStatus,0xC,0,(LPARAM)s);}
 static int initMap(void){if(!logWindow)return 0;
  WCHAR val[16];mapConfigured=1;
  if(launchIni[0]&&GetPrivateProfileStringW(L"MapGui34",L"BeforeLaunch",L"1",val,16,launchIni))mapConfigured=val[0]=='1'&&val[1]==0;
- mapControl(L"STATIC",L"Bundled PoeRedux 1.2.3 (GUI preview)",0,18,8,620,22,0);
- mapControl(L"STATIC",L"Use the PoeRedux window to configure and apply visual patches. AutoPotion does not apply them automatically.",0,18,38,620,48,0);
+ HWND heading=mapControl(L"STATIC",L"Bundled PoeRedux 1.2.3 (GUI preview)",0,18,8,620,22,0);
+ HWND description=mapControl(L"STATIC",L"Use the PoeRedux window to configure and apply visual patches. AutoPotion does not apply them automatically.",0,18,38,620,48,0);
  mapStartup=mapControl(L"BUTTON",L"Open PoeRedux before Steam launch",0x10003,18,96,400,27,301);
  if(mapStartup)SendMessageA(mapStartup,0xF1,mapConfigured,0);
  HWND open=mapControl(L"BUTTON",L"Open PoeRedux...",0x10000,18,140,180,30,302);
  HWND play=mapControl(L"BUTTON",L"Launch Steam game",0x10000,208,140,180,30,303);
  mapStatus=mapControl(L"STATIC",L"Close the game first. Do not stack patches over Assistant edits. Use a clean test install; account and file risks apply.",0,18,190,620,80,0);
- return mapStartup&&open&&play&&mapStatus;
+ return heading&&description&&mapStartup&&open&&play&&mapStatus;
 }
 static int openMapGui(void){
  if(mapProcess){mapSay(L"PoeRedux is already open.");return 0;}

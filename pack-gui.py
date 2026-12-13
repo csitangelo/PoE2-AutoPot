@@ -4,8 +4,8 @@ EXPECTED="323f7f76d226f27b255f5ff12e8c7651abe0cb4772656fc447c0ba0243f803a4"
 def pack(frontend, editor, output):
     frontend,editor,output=map(pathlib.Path,(frontend,editor,output))
     native=frontend.read_bytes(); payload=editor.read_bytes()
-    if native[:2]!=b'MZ' or b'APMAP001' not in native or b'0.34-gui-preview' not in native or native[-16:-8]==b'APMAP001':
-        raise ValueError('Expected unpacked matching v0.34 GUI preview frontend')
+    if native[:2]!=b'MZ' or b'APMAP001' not in native or b'0.35-gui-preview' not in native or native[-16:-8]==b'APMAP001':
+        raise ValueError('Expected unpacked matching v0.35 GUI preview frontend')
     if hashlib.sha256(payload).hexdigest()!=EXPECTED: raise ValueError('Editor does not match inspected input')
     if output.resolve() in (frontend.resolve(),editor.resolve()): raise ValueError('Do not overwrite inputs')
     buf=io.BytesIO()
