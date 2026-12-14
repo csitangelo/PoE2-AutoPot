@@ -1,0 +1,23 @@
+# Build outputs
+*.exe
+*.dll
+*.obj
+*.o
+*.pdb
+*.lib
+*.a
+build/
+
+# Generated dependency bytes (obtain ViGEmClient legitimately; do not commit)
+src/embedded_vigem.inc
+
+# Local config and logs
+*.ini
+*.log
+
+# Release archives (EXE is a release attachment, not a source-tree file)
+*.zip
+
+# Python helpers
+__pycache__/
+*.pyc
